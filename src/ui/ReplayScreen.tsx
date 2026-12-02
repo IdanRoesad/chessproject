@@ -7,8 +7,10 @@ import {
   QUALITY_NAMES,
   QUALITY_SYMBOLS,
 } from '../analysis/grade'
+import { explain } from '../explain/templates'
+import { moveFacts } from '../facts/moveFacts'
 import { outcomeText, playerNames, type SavedGame } from '../game/record'
-import { fromUci, lineToSan, replay } from '../game/rules'
+import { fromUci, replay } from '../game/rules'
 import { downloadPgn } from './exportPgn'
 import { MoveList } from './MoveList'
 import { useAnalysis } from './useAnalysis'
@@ -48,6 +50,14 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
   const betterExists = before?.best != null && grade.quality !== 'best'
   const showingBest = showBest && betterExists
 
+  const facts = useMemo(() => {
+    const i = ply - 1
+    if (!grades[i]) return null
+    return moveFacts(game.moves, i, positions[i], positions[i + 1], grades[i].quality)
+    // Later positions arriving from analysis do not change this move's facts.
+  }, [game, ply, grades[ply - 1]?.quality])
+  const explanation = facts && explain(facts)
+
   const shown = replay(game.moves.slice(0, showingBest ? index : ply))
   const current = positions[ply]
 
@@ -65,7 +75,6 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
     arrows.push({ startSquare: best.from, endSquare: best.to, color: '#2f8f5b' })
   }
 
-  const line = before?.pv.length ? lineToSan(replay(game.moves.slice(0, index)), before.pv.slice(0, 6)) : []
   const { white, black } = playerNames(game)
   const whiteBottom = (game.color === 'w') !== flipped
 
@@ -133,17 +142,46 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
                 <strong>{QUALITY_NAMES[grade.quality]}</strong>. Mover's winning chances:{' '}
                 {Math.round(grade.before)}% → {Math.round(grade.after)}%
               </p>
-              {betterExists && (
+            </>
+          )}
+          {facts && explanation && (
+            <>
+              <p className="line">{explanation.summary}</p>
+              {explanation.reasons.length > 0 && (
+                <ul className="reasons">
+                  {explanation.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+              {explanation.notes.length > 0 && (
                 <>
-                  <p className="line">
-                    Engine preferred <strong>{line[0]}</strong>.
-                  </p>
-                  <button onClick={() => setShowBest(!showBest)}>
-                    {showBest ? 'Back to the game' : 'Show on board'}
-                  </button>
+                  <p className="hint">Also different (not necessarily the cause):</p>
+                  <ul className="reasons">
+                    {explanation.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
                 </>
               )}
-              {line.length > 0 && <p className="hint">Expected line: {line.join(' ')}</p>}
+              {explanation.objective && (
+                <p className="line">
+                  <strong>Objective:</strong> {explanation.objective}
+                </p>
+              )}
+              {betterExists && (
+                <button onClick={() => setShowBest(!showBest)}>
+                  {showBest ? 'Back to the game' : 'Show better move'}
+                </button>
+              )}
+              {facts.bestLine.length > 0 && (
+                <p className="hint">Engine's line: {facts.bestLine.join(' ')}</p>
+              )}
+              {grade.quality !== 'best' && facts.replyLine.length > 0 && (
+                <p className="hint">
+                  Expected after {facts.played}: {facts.replyLine.join(' ')}
+                </p>
+              )}
             </>
           )}
         </section>

@@ -38,8 +38,8 @@ and PROGRESS.md current. Keep the UI clean and simple.
 | Step | Build | Status |
 | --- | --- | --- |
 | 1 | Board, play vs engine, color and rating choice | Done |
-| 2 | Move grading, saved games, PGN export, replay with quality marks | Done, awaiting user check |
-| 3 | Fact detection and template explanations (unit tests), shown in replay | Not started |
+| 2 | Move grading, saved games, PGN export, replay with quality marks | Done |
+| 3 | Fact detection and template explanations (unit tests), shown in replay | Done, awaiting user check |
 | 4 | Node server, Gemini, "Ask AI", auto-explain, caching, guide toggle | Not started |
 | 5 | Engine vs engine with play, pause, step and explanations | Not started |
 | 6 | Habit analyzer, per game and across games | Not started |
@@ -73,3 +73,13 @@ Decisions:
 - Guide mode will need analysis during live play: reuse `evaluatePosition` with a separate worker.
 - Do not use `chess.pgn({ maxWidth })`: it can drop spaces after comments.
 - Not exercised in the browser: promotion picker, black-side play against the live engine.
+
+## Notes after step 3
+
+- `moveFacts(moves, index, before, after, quality)` in `src/facts/moveFacts.ts` returns structured facts;
+  `explain()` in `src/explain/templates.ts` words them. Step 4 should send these facts to the AI (never raw
+  positions to judge), step 5 can reuse both, and step 6 can count `Fact.kind` across games.
+- Facts are computed on demand in the replay, not stored. Slowest seen about 180 ms per move.
+- Tactics are only detected for the piece that moved (no discovered attacks).
+- To run the real engine under Node, copy the engine `.js` to a `.cjs` name (with the `.wasm` renamed to
+  match) outside the project, which is an ES module package.

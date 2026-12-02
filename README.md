@@ -37,8 +37,7 @@ npm run build
 - Games are saved automatically after your first move; unfinished ones can be resumed
 - Replay with full-strength analysis and a quality mark on every move
 - PGN export, with comments on weak moves once the game has been analyzed
-
-Explanations of why a move was better come in step 3.
+- A written explanation and an objective for every analyzed move in the replay, without any API key
 
 ## Saved games
 
@@ -62,6 +61,22 @@ chances (the formula Lichess uses), and each move is labelled by how much it low
 
 A deeper search could judge a close move differently.
 
+## Explanations
+
+Stockfish judges the moves. Code in `src/facts/` checks the board and the engine's expected lines, and
+`src/explain/templates.ts` turns what it finds into sentences. No AI is involved.
+
+Detected: allowed and missed mates, pieces left to be taken, material won or lost along the expected line,
+forks, pins and skewers by the piece that moved, development, castling, the pawns in front of a castled king,
+center control, and passed pawns in endgames.
+
+- If a weak move has no detected cause, the app says **No clear reason detected**.
+- Items under "Also different" are real contrasts with the engine's move, but not shown to be why it is better.
+- Not detected: discovered attacks, back-rank weaknesses, trapped pieces, overloaded defenders, pawn structure
+  and long-term plans.
+- The objective is a simple rule of thumb from the board (threats first, then development, then endgame aims),
+  not the engine's plan.
+
 ## About ratings
 
 - **1320 to 3190:** Stockfish's own `UCI_Elo` limit, with 0.8 s per move.
@@ -79,6 +94,8 @@ they will not match your rating on any particular chess site.
 | `src/engine/` | Stockfish worker wrapper, UCI parsing, rating levels |
 | `src/game/` | Rules helpers, saved-game format, PGN export |
 | `src/analysis/` | Position evaluation and move grading |
+| `src/facts/` | Fact detection |
+| `src/explain/` | Template explanations |
 | `src/storage/` | IndexedDB |
 | `src/ui/` | React screens and hooks |
 | `scripts/copy-engine.mjs` | Copies Stockfish into `public/engine/` after `npm install` |

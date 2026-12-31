@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { exchangeGain, hangingPieces, materialSwing } from './board'
+import { moveFacts } from './moveFacts'
 import { centerControl, passedPawns, undeveloped, weakensKingShield } from './positional'
 import { tacticsFrom } from './tactics'
 
@@ -95,5 +96,39 @@ describe('positional facts', () => {
 
   it('finds passed pawns', () => {
     expect(passedPawns(new Chess('4k3/6p1/8/P7/8/8/6P1/4K3 w - - 0 1'), 'w')).toEqual(['a5'])
+  })
+})
+
+describe('what a sound move did', () => {
+  const did = (...sans: string[]) => {
+    const chess = new Chess()
+    for (const san of sans) chess.move(san)
+    const moves = chess.history({ verbose: true }).map((m) => m.lan)
+    const before = { score: 0, best: moves.at(-1)!, pv: [] }
+    return moveFacts(moves, moves.length - 1, before, { score: 0, best: null, pv: [] }, 'best').did
+  }
+
+  it('notices a threatened piece moving away', () => {
+    expect(did('e4', 'Nf6', 'e5', 'Nd5')).toContainEqual({
+      kind: 'rescues',
+      move: 'Nd5',
+      piece: { square: 'f6', type: 'n' },
+      moved: true,
+    })
+  })
+
+  it('notices a threatened piece being defended', () => {
+    expect(did('e4', 'e5', 'Nf3', 'Nc6')).toContainEqual({
+      kind: 'rescues',
+      move: 'Nc6',
+      piece: { square: 'e5', type: 'p' },
+      moved: false,
+    })
+  })
+
+  it('notices a recapture and a check', () => {
+    expect(did('d4', 'd5', 'c4', 'e6', 'cxd5', 'exd5').map((f) => f.kind)).toContain('recaptures')
+    expect(did('e4', 'd6', 'Bb5+').map((f) => f.kind)).toContain('check')
+    expect(did('f3', 'e5', 'g4', 'Qh4#').map((f) => f.kind)).toContain('checkmates')
   })
 })

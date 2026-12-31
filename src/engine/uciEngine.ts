@@ -11,6 +11,8 @@ export interface Transport {
 export interface SearchRequest {
   /** Moves from the start position in UCI form, so the engine can see repetitions. */
   moves: string[]
+  /** FEN the moves were played from, when the game did not begin in the usual position. */
+  start?: string
   options: Record<string, string | number | boolean>
   go: { depth: number } | { movetime: number }
 }
@@ -67,9 +69,8 @@ export class UciEngine {
     signal?.throwIfAborted()
 
     const slots = new Map<number, Candidate>()
-    const position = request.moves.length
-      ? `position startpos moves ${request.moves.join(' ')}`
-      : 'position startpos'
+    const base = request.start ? `fen ${request.start}` : 'startpos'
+    const position = request.moves.length ? `position ${base} moves ${request.moves.join(' ')}` : `position ${base}`
     const go = 'depth' in request.go ? `go depth ${request.go.depth}` : `go movetime ${request.go.movetime}`
 
     const stop = () => this.transport.postMessage('stop')

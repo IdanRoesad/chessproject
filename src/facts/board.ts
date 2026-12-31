@@ -60,7 +60,8 @@ export function hangingPieces(chess: Chess, color: Color): Hanging[] {
     .sort((a, b) => VALUE[b.type] - VALUE[a.type])
 }
 
-const balance = (chess: Chess, color: Color) =>
+/** Material of `color` minus the other side's, in points. */
+export const balance = (chess: Chess, color: Color) =>
   (['w', 'b'] as const).reduce(
     (total, side) =>
       total +

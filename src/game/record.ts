@@ -1,6 +1,7 @@
 import type { Chess } from 'chess.js'
 import { ratingLabel } from '../engine/levels'
 import { gameResult, replay, type PlayerColor } from './rules'
+import type { Takeback } from './takeback'
 
 /** A game as it is saved. Position and result are derived from the moves. */
 export interface SavedGame {
@@ -10,6 +11,10 @@ export interface SavedGame {
   rating: number
   moves: string[]
   resigned: boolean
+  /** What the user took back, kept apart from `moves`. */
+  takebacks?: Takeback[]
+  /** Set for a game imported for review rather than played here. */
+  imported?: { opponent: string; result: string }
 }
 
 /** A game is saved once the player has made a move. */
@@ -25,7 +30,8 @@ export function outcome(game: SavedGame, chess: Chess = replay(game.moves)): Out
 }
 
 export function outcomeText(game: SavedGame): string {
-  const result = outcome(game)
+  // An imported game can end without the moves showing it, as by resignation or on time.
+  const result = game.imported ? (game.imported.result as Outcome) : outcome(game)
   if (result === '*') return 'Unfinished'
   if (result === '1/2-1/2') return 'Draw'
   const won = (result === '1-0') === (game.color === 'w')

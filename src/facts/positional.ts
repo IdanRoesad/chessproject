@@ -4,7 +4,14 @@ import { pieces, type Placed } from './board'
 /** Moves up to this number count as the opening. */
 export const OPENING_MOVES = 15
 
-const CENTER: Square[] = ['d4', 'e4', 'd5', 'e5']
+/** Pieces on the board below which a position no longer counts as an opening, whatever the move number. */
+const OPENING_PIECES = 24
+
+/** The opening: early in the game, with most pieces still on the board (also for a position set up by hand). */
+export const isOpening = (chess: Chess) =>
+  chess.moveNumber() <= OPENING_MOVES && chess.board().flat().filter(Boolean).length >= OPENING_PIECES
+
+export const CENTER: Square[] = ['d4', 'e4', 'd5', 'e5']
 
 const homeRank = (color: Color) => (color === 'w' ? '1' : '8')
 

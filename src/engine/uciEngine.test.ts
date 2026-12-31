@@ -37,6 +37,16 @@ describe('UciEngine', () => {
     expect(fake.sent).toContain('position startpos moves d2d4')
   })
 
+  it('starts from a given position when the game did not begin in the usual one', async () => {
+    const fake = new FakeEngine()
+    const fen = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1'
+    await new UciEngine(fake).search({ ...request, start: fen })
+    expect(fake.sent).toContain(`position fen ${fen} moves d2d4`)
+    const again = new FakeEngine()
+    await new UciEngine(again).search({ ...request, moves: [], start: fen })
+    expect(again.sent).toContain(`position fen ${fen}`)
+  })
+
   it('stops an aborted search and still runs the next one', async () => {
     const fake = new FakeEngine()
     fake.answers = false

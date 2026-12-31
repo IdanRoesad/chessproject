@@ -1,27 +1,42 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { Chessboard } from 'react-chessboard'
+import { useMemo, useState, type CSSProperties } from 'react'
 import {
   formatScore,
   gradeGame,
   QUALITIES,
-  QUALITY_NAMES,
-  QUALITY_SYMBOLS,
 } from '../analysis/grade'
-import { explain } from '../explain/templates'
+import { chancesText, qualityName, qualitySymbol } from '../explain/notation'
 import { moveFacts } from '../facts/moveFacts'
+import { habitReport, isAnalyzed, scanGame, scanTries, takenBack } from '../habits/habits'
 import { outcomeText, playerNames, type SavedGame } from '../game/record'
 import { fromUci, replay } from '../game/rules'
+import { Board } from './Board'
+import { ExplanationView } from './ExplanationView'
 import { downloadPgn } from './exportPgn'
+import { HabitViews } from './HabitReportView'
 import { MoveList } from './MoveList'
+import { QualityLine } from './QualityLine'
 import { useAnalysis } from './useAnalysis'
+import { useVoice } from './useStyle'
+import { MoveName } from './Rich'
+import { useKeys } from './useKeys'
+import type { Preview } from './WhyThisMove'
 
-const moveNumber = (index: number) => `${Math.floor(index / 2) + 1}${index % 2 === 0 ? '.' : '…'}`
+interface Props {
+  game: SavedGame
+  /** Position to open at, counted in half-moves. */
+  startPly?: number
+  backLabel: string
+  onBack: () => void
+}
 
-export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => void }) {
-  const [ply, setPly] = useState(0)
+export function ReplayScreen({ game, startPly = 0, backLabel, onBack }: Props) {
+  const [ply, setPly] = useState(startPly)
   const [showBest, setShowBest] = useState(false)
   const [flipped, setFlipped] = useState(false)
-  const { positions, error, total } = useAnalysis(game)
+  const voice = useVoice(game.color)
+  /** A position from a compared line, shown in place of the game. */
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const { analysis, positions, error, total, triesWaiting } = useAnalysis(game)
 
   const sans = useMemo(() => replay(game.moves).history(), [game])
   const grades = useMemo(() => gradeGame(game.moves, positions), [game, positions])
@@ -32,16 +47,17 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
     setPly(Math.min(Math.max(next, 0), game.moves.length))
   }
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const next = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: game.moves.length }[event.key]
-      if (next === undefined) return
-      event.preventDefault()
-      goTo(next)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  // While a line is on the board, the arrow keys step through it instead.
+  useKeys(
+    {
+      ArrowLeft: () => goTo(ply - 1),
+      ArrowRight: () => goTo(ply + 1),
+      Home: () => goTo(0),
+      End: () => goTo(game.moves.length),
+    },
+    // The arrows view stays on one move, so moving on through the game is fine there.
+    !preview || preview.arrows !== undefined,
+  )
 
   // The move that led to the position at `ply`.
   const index = ply - 1
@@ -56,7 +72,18 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
     return moveFacts(game.moves, i, positions[i], positions[i + 1], grades[i].quality)
     // Later positions arriving from analysis do not change this move's facts.
   }, [game, ply, grades[ply - 1]?.quality])
-  const explanation = facts && explain(facts)
+
+  const habits = useMemo(
+    () =>
+      isAnalyzed(game, analysis)
+        ? {
+            final: habitReport([scanGame(game, analysis.positions)]),
+            tries: habitReport([scanTries(game, analysis)]),
+            takenBack: takenBack(game, analysis),
+          }
+        : null,
+    [game, analysis],
+  )
 
   const shown = replay(game.moves.slice(0, showingBest ? index : ply))
   const current = positions[ply]
@@ -75,16 +102,25 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
     arrows.push({ startSquare: best.from, endSquare: best.to, color: '#2f8f5b' })
   }
 
+  if (preview) {
+    for (const square of Object.keys(squareStyles)) delete squareStyles[square]
+    if (preview.from && preview.to) {
+      squareStyles[preview.from] = squareStyles[preview.to] = { background: 'rgba(40, 160, 120, 0.4)' }
+    }
+    arrows.length = 0
+    arrows.push(...(preview.arrows ?? []))
+  }
+
   const { white, black } = playerNames(game)
   const whiteBottom = (game.color === 'w') !== flipped
 
   return (
     <main>
       <div className="board">
-        <Chessboard
+        <Board
           options={{
             id: 'replay',
-            position: shown.fen(),
+            position: preview?.fen ?? shown.fen(),
             boardOrientation: whiteBottom ? 'white' : 'black',
             squareStyles,
             arrows,
@@ -92,6 +128,7 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
             allowDrawingArrows: false,
           }}
         />
+        {preview && <p className="status preview">{preview.note ?? 'Showing what may happen next, not the game.'}</p>}
         <div className="row controls">
           <button onClick={() => goTo(0)} disabled={ply === 0} aria-label="First move">
             ⏮
@@ -112,7 +149,7 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
 
       <aside>
         <div className="row">
-          <button onClick={onBack}>← Saved games</button>
+          <button onClick={onBack}>← {backLabel}</button>
           <button onClick={() => downloadPgn(game, positions)}>Export PGN</button>
         </div>
 
@@ -127,67 +164,62 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
             {error ??
               (positions.length < total
                 ? `Analyzing… ${positions.length} of ${total} positions`
-                : 'Analysis complete.')}
+                : triesWaiting
+                  ? 'Analyzing the moves you took back…'
+                  : 'Analysis complete.')}
           </p>
         </section>
 
         <section className="card">
-          <h2>{index < 0 ? 'Start position' : `${moveNumber(index)} ${sans[index]}`}</h2>
-          {current && <p className="line">Evaluation: {formatScore(current.score, replay(game.moves.slice(0, ply)).turn())}</p>}
+          <h2>
+            {index < 0 ? (
+              'Start position'
+            ) : (
+              <MoveName index={index} fen={replay(game.moves.slice(0, index)).fen()} san={sans[index]} voice={voice} />
+            )}
+          </h2>
+          {current && (
+            <p className="line">
+              {voice.style === 'chess'
+                ? `Evaluation: ${formatScore(current.score, replay(game.moves.slice(0, ply)).turn())}`
+                : chancesText(current.score, replay(game.moves.slice(0, ply)).turn())}
+            </p>
+          )}
           {index >= 0 && !grade && <p className="hint">Not analyzed yet.</p>}
           {grade && (
-            <>
-              <p className="line">
-                <span className={`mark ${grade.quality}`}>{QUALITY_SYMBOLS[grade.quality]}</span>{' '}
-                <strong>{QUALITY_NAMES[grade.quality]}</strong>. Mover's winning chances:{' '}
-                {Math.round(grade.before)}% → {Math.round(grade.after)}%
-              </p>
-            </>
+            <QualityLine
+              grade={grade}
+              whose={facts?.mover === game.color ? 'Your' : index % 2 === 0 ? "White's" : "Black's"}
+            />
           )}
-          {facts && explanation && (
-            <>
-              <p className="line">{explanation.summary}</p>
-              {explanation.reasons.length > 0 && (
-                <ul className="reasons">
-                  {explanation.reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              )}
-              {explanation.notes.length > 0 && (
-                <>
-                  <p className="hint">Also different (not necessarily the cause):</p>
-                  <ul className="reasons">
-                    {explanation.notes.map((note) => (
-                      <li key={note}>{note}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {explanation.objective && (
-                <p className="line">
-                  <strong>Objective:</strong> {explanation.objective}
-                </p>
-              )}
+          {facts && (
+            <ExplanationView
+              facts={facts}
+              index={index}
+              viewer={game.color}
+              why={
+                before?.best
+                  ? {
+                      moves: game.moves.slice(0, ply),
+                      best: before.best,
+                      after: positions[ply],
+                      onPreview: setPreview,
+                      onOpen: () => setShowBest(false),
+                    }
+                  : null
+              }
+            >
               {betterExists && (
                 <button onClick={() => setShowBest(!showBest)}>
                   {showBest ? 'Back to the game' : 'Show better move'}
                 </button>
               )}
-              {facts.bestLine.length > 0 && (
-                <p className="hint">Engine's line: {facts.bestLine.join(' ')}</p>
-              )}
-              {grade.quality !== 'best' && facts.replyLine.length > 0 && (
-                <p className="hint">
-                  Expected after {facts.played}: {facts.replyLine.join(' ')}
-                </p>
-              )}
-            </>
+            </ExplanationView>
           )}
         </section>
 
         <section className="card">
-          <MoveList moves={sans} qualities={qualities} ply={ply} onSelect={goTo} />
+          <MoveList moves={sans} viewer={game.color} qualities={qualities} ply={ply} onSelect={goTo} />
           <table className="summary">
             <thead>
               <tr>
@@ -200,7 +232,8 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
               {QUALITIES.map((quality) => (
                 <tr key={quality}>
                   <th>
-                    <span className={`mark ${quality}`}>{QUALITY_SYMBOLS[quality]}</span> {QUALITY_NAMES[quality]}
+                    <span className={`mark ${quality}`}>{qualitySymbol(quality, voice.style)}</span>{' '}
+                    {qualityName(quality, voice.style)}
                   </th>
                   {[0, 1].map((side) => (
                     <td key={side}>{qualities.filter((q, i) => q === quality && i % 2 === side).length}</td>
@@ -210,6 +243,13 @@ export function ReplayScreen({ game, onBack }: { game: SavedGame; onBack: () => 
             </tbody>
           </table>
         </section>
+
+        {habits && (
+          <section className="card">
+            <h2>Your patterns in this game</h2>
+            <HabitViews {...habits} scope="game" onShow={goTo} />
+          </section>
+        )}
       </aside>
     </main>
   )

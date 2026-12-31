@@ -54,7 +54,7 @@ export function GamesScreen({ onReview, onResume, onDeleted }: Props) {
                   </button>
                   {result === 'Unfinished' && <button onClick={() => onResume(game)}>Resume</button>}
                   <button
-                    onClick={() => loadAnalysis(game.id).then((p) => downloadPgn(game, p)).catch(report)}
+                    onClick={() => loadAnalysis(game.id).then((a) => downloadPgn(game, a.positions)).catch(report)}
                   >
                     Export PGN
                   </button>

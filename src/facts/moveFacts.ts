@@ -1,16 +1,15 @@
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js'
-import type { PositionEval, Quality } from '../analysis/grade'
+import { isStillWinning, winChance, type PositionEval, type Quality } from '../analysis/grade'
 import { MATE_SCORE } from '../engine/uciParse'
-import { fromUci, gameResult, lineToSan, replay } from '../game/rules'
-import { exchangeGain, hangingPieces, materialSwing, other, pieces, VALUE, type Placed } from './board'
+import { fromUci, lineToSan, replay } from '../game/rules'
+import { exchangeGain, hangingPieces, materialSwing, other, VALUE, type Placed } from './board'
+import { objectiveFor, type Objective } from './objective'
 import {
   canStillCastle,
   centerControl,
   developsPiece,
   isCastle,
-  OPENING_MOVES,
-  passedPawns,
-  undeveloped,
+  isOpening,
   weakensKingShield,
 } from './positional'
 import { tacticsFrom, type Tactic } from './tactics'
@@ -30,18 +29,20 @@ export type Fact =
   | { kind: 'losesCastling'; move: string }
   | { kind: 'weakensShield'; move: string }
   | { kind: 'center'; move: string }
+  | { kind: 'rescues'; move: string; piece: Placed; moved: boolean }
+  | { kind: 'recaptures'; move: string; square: Square }
+  | { kind: 'check'; move: string }
+  | { kind: 'checkmates'; move: string }
 
-export type Objective =
-  | { kind: 'rescue'; piece: Placed }
-  | { kind: 'target'; piece: Placed }
-  | { kind: 'develop'; pieces: Placed[]; castle: boolean }
-  | { kind: 'castle' }
-  | { kind: 'endgame'; passed: Square[] }
-  | { kind: 'none' }
+export type { Objective }
 
 export interface MoveFacts {
+  /** Position before the move, for writing the moves named below. */
+  fen: string
   mover: Color
   quality: Quality
+  /** The mover was still clearly winning after the move. */
+  stillWinning: boolean
   /** Move played and the engine's choice, in standard notation. */
   played: string
   best: string | null
@@ -89,12 +90,40 @@ function achievements(chess: Chess, uci: string, line: string[]): Fact[] {
 function positionalGains(chess: Chess, uci: string): Fact[] {
   const { move, after } = play(chess, uci)
   if (isCastle(move)) return [{ kind: 'castles', move: move.san }]
-  if (chess.moveNumber() > OPENING_MOVES) return []
+  if (!isOpening(chess)) return []
   const facts: Fact[] = []
   if (developsPiece(move)) facts.push({ kind: 'develops', piece: move.piece, move: move.san })
   if (centerControl(after, move.color) > centerControl(chess, move.color)) {
     facts.push({ kind: 'center', move: move.san })
   }
+  return facts
+}
+
+/** Threatened pieces the move took care of, by moving them or otherwise. */
+function rescues(chess: Chess, uci: string): Fact[] {
+  const { move, after } = play(chess, uci)
+  const stillLoose = new Set(hangingPieces(after, move.color).map((p) => p.square))
+  return hangingPieces(chess, move.color).flatMap(({ square, type }): Fact[] => {
+    const moved = square === move.from
+    if (stillLoose.has(moved ? move.to : square)) return []
+    return [{ kind: 'rescues', move: move.san, piece: { square, type }, moved }]
+  })
+}
+
+/** What a sound move visibly does. `previous` is the opponent's last move. */
+function purposes(chess: Chess, uci: string, line: string[], previous?: Move): Fact[] {
+  const { move, after } = play(chess, uci)
+  const gains = achievements(chess, uci, line)
+  const facts = rescues(chess, uci)
+  // Taking back no more than was just lost is a recapture, not a piece that was there to be won.
+  const takesBack =
+    previous?.captured &&
+    move.captured &&
+    move.to === previous.to &&
+    VALUE[move.captured] <= VALUE[previous.captured]
+  if (takesBack) facts.push({ kind: 'recaptures', move: move.san, square: move.to })
+  facts.push(...gains.filter((f) => !(takesBack && f.kind === 'takesHanging')), ...positionalGains(chess, uci))
+  if (after.inCheck()) facts.push({ kind: after.isCheckmate() ? 'checkmates' : 'check', move: move.san })
   return facts
 }
 
@@ -165,7 +194,7 @@ function differencesBetween(chess: Chess, played: string, best: string): Fact[] 
   const mine = play(chess, played)
   const theirs = play(chess, best)
   const color = mine.move.color
-  const opening = chess.moveNumber() <= OPENING_MOVES
+  const opening = isOpening(chess)
   const facts: Fact[] = []
 
   if (isCastle(theirs.move)) {
@@ -191,35 +220,6 @@ function differencesBetween(chess: Chess, played: string, best: string): Fact[] 
 }
 
 /**
- * The most pressing aim for `color` in the position after its move. `last` is that
- * move: a piece that has just taken something of equal value is not in need of rescue.
- */
-export function objectiveFor(chess: Chess, color: Color, last?: Move): Objective | null {
-  if (gameResult(chess)) return null
-
-  const loose = hangingPieces(chess, color).find(
-    (p) => !(last?.captured && p.square === last.to && VALUE[last.captured] >= VALUE[p.type]),
-  )
-  if (loose) return { kind: 'rescue', piece: { square: loose.square, type: loose.type } }
-  const [target] = hangingPieces(chess, other(color))
-  if (target) return { kind: 'target', piece: { square: target.square, type: target.type } }
-
-  if (chess.moveNumber() <= OPENING_MOVES) {
-    const waiting = undeveloped(chess, color)
-    const castle = canStillCastle(chess, color)
-    if (waiting.length) return { kind: 'develop', pieces: waiting, castle }
-    if (castle) return { kind: 'castle' }
-  }
-
-  const heavy = [...pieces(chess, 'w'), ...pieces(chess, 'b')]
-    .filter((p) => p.type !== 'p' && p.type !== 'k')
-    .reduce((sum, p) => sum + VALUE[p.type], 0)
-  if (heavy <= 13) return { kind: 'endgame', passed: passedPawns(chess, color) }
-
-  return { kind: 'none' }
-}
-
-/**
  * Collects the facts about the move at `index`. `before` and `after` are the
  * full-strength evaluations of the positions on either side of it.
  */
@@ -229,8 +229,9 @@ export function moveFacts(
   before: PositionEval,
   after: PositionEval,
   quality: Quality,
+  start?: string,
 ): MoveFacts {
-  const chess = replay(moves.slice(0, index))
+  const chess = replay(moves.slice(0, index), start)
   const played = moves[index]
   const { move, after: next } = play(chess, played)
   const weak = quality !== 'best' && quality !== 'good'
@@ -241,18 +242,20 @@ export function moveFacts(
   const sound = !weak && !missed.length
 
   return {
+    fen: chess.fen(),
     mover: move.color,
     quality,
+    stillWinning: isStillWinning(100 - winChance(after.score)),
     played: move.san,
     best: best ? play(chess, best).move.san : null,
     problems,
     // A sound move can still have passed up a forced mate.
     missed: weak ? missed : missed.filter((f) => f.kind === 'missedMate'),
-    did: sound ? [...achievements(chess, played, [played, ...after.pv]), ...positionalGains(chess, played)] : [],
+    did: sound ? purposes(chess, played, [played, ...after.pv], chess.history({ verbose: true }).at(-1)) : [],
     differences: weak && best && !problems.length && !missed.length ? differencesBetween(chess, played, best) : [],
     bestLine: lineToSan(chess, before.pv.slice(0, LINE_LENGTH)),
     replyLine: lineToSan(next, after.pv.slice(0, LINE_LENGTH)),
     // Replaying keeps the history that repetition draws depend on.
-    objective: objectiveFor(replay(moves.slice(0, index + 1)), move.color, move),
+    objective: objectiveFor(replay(moves.slice(0, index + 1), start), move.color, move, after),
   }
 }

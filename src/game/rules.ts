@@ -3,9 +3,9 @@ import { Chess, type Square } from 'chess.js'
 export type PlayerColor = 'w' | 'b'
 export type Promotion = 'q' | 'r' | 'b' | 'n'
 
-/** Rebuilds a game from its moves, keeping the history that repetition rules need. */
-export function replay(uciMoves: string[]): Chess {
-  const chess = new Chess()
+/** Rebuilds a game from its moves (from `start`, a FEN, if it did not begin in the usual position), keeping the history that repetition rules need. */
+export function replay(uciMoves: string[], start?: string): Chess {
+  const chess = new Chess(start)
   for (const move of uciMoves) chess.move(fromUci(move))
   return chess
 }
@@ -22,6 +22,16 @@ export function fromUci(move: string) {
 export function lineToSan(chess: Chess, uciMoves: string[]): string[] {
   const copy = new Chess(chess.fen())
   return uciMoves.map((move) => copy.move(fromUci(move)).san)
+}
+
+/** Label for the move at `index`, e.g. "3." for White and "3…" for Black. */
+export const moveLabel = (index: number) => `${Math.floor(index / 2) + 1}${index % 2 === 0 ? '.' : '…'}`
+
+/** Index of the last move made by `color`, or -1 if it has not moved. */
+export function lastMoveBy(uciMoves: string[], color: PlayerColor): number {
+  const parity = color === 'w' ? 0 : 1
+  const last = uciMoves.length - 1
+  return last >= 0 && last % 2 !== parity ? last - 1 : last
 }
 
 export function legalUciMoves(chess: Chess): string[] {
@@ -41,9 +51,9 @@ export function needsPromotion(chess: Chess, from: string, to: string): boolean 
 /** Returns a description of the result, or null while the game is still running. */
 export function gameResult(chess: Chess): string | null {
   if (chess.isCheckmate()) return `Checkmate. ${chess.turn() === 'w' ? 'Black' : 'White'} wins.`
-  if (chess.isStalemate()) return 'Draw by stalemate.'
+  if (chess.isStalemate()) return 'Draw: no legal move, and the king is not attacked (stalemate).'
   if (chess.isInsufficientMaterial()) return 'Draw: not enough material to checkmate.'
-  if (chess.isThreefoldRepetition()) return 'Draw by threefold repetition.'
-  if (chess.isDrawByFiftyMoves()) return 'Draw by the fifty-move rule.'
+  if (chess.isThreefoldRepetition()) return 'Draw: the same position happened three times.'
+  if (chess.isDrawByFiftyMoves()) return 'Draw: 50 moves each without a capture or a pawn move.'
   return null
 }

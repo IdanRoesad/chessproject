@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { RATING_DEFAULT, RATING_MIN, ratingLabel, UCI_ELO_MAX, UCI_ELO_MIN } from '../engine/levels'
+import { RATING_DEFAULT } from '../engine/levels'
+import { RatingHint, RatingSlider } from './RatingSlider'
 import type { GameSettings } from './useEngineGame'
 
 const COLOR_CHOICES = [
@@ -31,22 +32,8 @@ export function SetupPanel({ onStart }: { onStart: (settings: GameSettings) => v
         ))}
       </fieldset>
 
-      <label htmlFor="rating">
-        Engine rating: <strong>{ratingLabel(rating)}</strong>
-      </label>
-      <input
-        id="rating"
-        type="range"
-        min={RATING_MIN}
-        max={UCI_ELO_MAX}
-        step={10}
-        value={rating}
-        onChange={(e) => setRating(Number(e.target.value))}
-      />
-      <p className="hint">
-        Below {UCI_ELO_MIN}, Stockfish has no rating setting, so weaker play is simulated and the number is only
-        a rough guide.
-      </p>
+      <RatingSlider id="rating" label="Engine rating" value={rating} onChange={setRating} />
+      <RatingHint />
 
       <button className="primary" onClick={start}>
         Start game

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseOpponentMove, opponentSearch, weakSettings } from './levels'
+import { chooseOpponentMove, opponentSearch, pickMove, weakSettings } from './levels'
 import type { Candidate } from './uciParse'
 
 const candidate = (move: string, score: number, multipv: number): Candidate => ({
@@ -46,5 +46,19 @@ describe('chooseOpponentMove', () => {
   it('weights candidates by score', () => {
     expect(chooseOpponentMove(1200, result, ['h2h4'], sequence(0.5, 0.5))).toBe('e2e4')
     expect(chooseOpponentMove(1200, result, ['h2h4'], sequence(0.5, 0.99999))).toBe('a2a3')
+  })
+})
+
+describe('pickMove', () => {
+  const sequence = (...values: number[]) => () => values.shift()!
+
+  it('reports how the move was picked', () => {
+    expect(pickMove(2000, result, ['h2h4']).choice).toEqual({ kind: 'limited' })
+    expect(pickMove(400, result, ['h2h4'], sequence(0, 0)).choice).toEqual({ kind: 'random' })
+    expect(pickMove(1200, result, ['h2h4'], sequence(0.5, 0.99999)).choice).toEqual({
+      kind: 'ranked',
+      rank: 2,
+      of: 2,
+    })
   })
 })

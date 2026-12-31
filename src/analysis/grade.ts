@@ -1,4 +1,5 @@
 import { MATE_SCORE } from '../engine/uciParse'
+import { REVIEW_SETTINGS } from '../review/settings'
 
 /** Full-strength result for one position. */
 export interface PositionEval {
@@ -31,7 +32,7 @@ export const QUALITY_SYMBOLS: Record<Quality, string> = {
 }
 
 /** Smallest drop in winning chances (percentage points) for each label. */
-const THRESHOLDS = { blunder: 15, mistake: 10, inaccuracy: 5 }
+const THRESHOLDS = REVIEW_SETTINGS.drop
 
 const isMateScore = (score: number) => Math.abs(score) > MATE_SCORE - 1000
 
@@ -41,6 +42,10 @@ export function winChance(score: number): number {
   // Logistic fit used by Lichess to turn centipawns into winning chances.
   return 100 / (1 + Math.exp(-0.00368208 * score))
 }
+
+/** Winning chance from which a side is clearly winning, even after a weaker move. */
+export const CLEARLY_WINNING = 75
+export const isStillWinning = (chance: number) => chance >= CLEARLY_WINNING
 
 export interface MoveGrade {
   quality: Quality
